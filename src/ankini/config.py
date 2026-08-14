@@ -32,9 +32,23 @@ def _load_dotenv() -> None:
             os.environ[key] = value
 
 
+def public_base_url(url: str) -> str:
+    url = url.strip().rstrip("/")
+    if url.endswith("/mcp"):
+        url = url[:-4].rstrip("/")
+    return url
+
+
+def _normalize_mcp_url(url: str | None) -> str | None:
+    if not url:
+        return None
+    base = public_base_url(url)
+    return f"{base}/mcp"
+
+
 @dataclass
 class Settings:
-    token: str
+    auth_pin: str
     anki_url: str
     anki_key: str | None
     public_url: str | None
@@ -50,14 +64,11 @@ class Settings:
     def local_base_url(self) -> str:
         return f"http://{self.host}:{self.port}"
 
-
-def _normalize_mcp_url(url: str | None) -> str | None:
-    if not url:
-        return None
-    url = url.rstrip("/")
-    if not url.endswith("/mcp"):
-        url = f"{url}/mcp"
-    return url
+    @property
+    def named_issuer(self) -> str | None:
+        if not self.public_url:
+            return None
+        return public_base_url(self.public_url)
 
 
 def load_settings() -> Settings:
@@ -73,7 +84,7 @@ def load_settings() -> Settings:
         except json.JSONDecodeError:
             stored = {}
 
-    token = os.environ.get("ANKINI_TOKEN") or stored.get("token") or secrets.token_urlsafe(32)
+    auth_pin = os.environ.get("ANKINI_AUTH_PIN") or stored.get("auth_pin") or secrets.token_hex(4)
     anki_url = os.environ.get("ANKINI_ANKI_URL") or stored.get("anki_url") or "http://127.0.0.1:8765"
     anki_key = os.environ.get("ANKINI_ANKI_KEY") or stored.get("anki_key") or None
     if anki_key == "":
@@ -85,7 +96,7 @@ def load_settings() -> Settings:
     port = int(os.environ.get("ANKINI_PORT") or stored.get("port") or 8787)
 
     settings = Settings(
-        token=token,
+        auth_pin=auth_pin,
         anki_url=anki_url.rstrip("/"),
         anki_key=anki_key,
         public_url=public_url,
@@ -99,7 +110,7 @@ def load_settings() -> Settings:
 
 def save_settings(settings: Settings) -> None:
     payload = {
-        "token": settings.token,
+        "auth_pin": settings.auth_pin,
         "anki_url": settings.anki_url,
         "anki_key": settings.anki_key,
         "public_url": settings.public_url,

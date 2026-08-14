@@ -14,7 +14,6 @@
       --ok: #3ecf8e;
       --bad: #ff6b7a;
       --wait: #e6b84d;
-      --accent: #7b93ff;
       --btn: #e8eaef;
     }
     * { box-sizing: border-box; }
@@ -27,7 +26,7 @@
     header { margin-bottom: 28px; }
     h1 { font-size: 28px; font-weight: 650; letter-spacing: -0.03em; margin: 0 0 6px; }
     .lede { color: var(--muted); margin: 0; max-width: 62ch; }
-    .grid { display: grid; gap: 12px; grid-template-columns: repeat(3, 1fr); }
+    .grid { display: grid; gap: 12px; grid-template-columns: repeat(2, 1fr); }
     @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
     .card {
       background: var(--panel);
@@ -66,24 +65,17 @@
       padding: 8px 8px 8px 12px;
     }
     .copy-row code { flex: 1; }
-    button, .btn {
+    button {
       appearance: none; border: 0; cursor: pointer;
       background: var(--btn); color: #111;
       border-radius: 8px; padding: 8px 12px;
       font: 600 13px/1 "Segoe UI", system-ui, sans-serif;
     }
-    button.ghost {
-      background: transparent; color: var(--text);
-      border: 1px solid var(--line);
-    }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
     ol { margin: 0; padding-left: 18px; color: var(--muted); }
     ol li { margin: 6px 0; }
     ol strong { color: var(--text); font-weight: 600; }
-    .warn { color: var(--wait); }
-    .err { color: var(--bad); }
-    .okt { color: var(--ok); }
+    .split { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
+    @media (max-width: 780px) { .split { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -91,8 +83,8 @@
     <header>
       <h1>Ankini</h1>
       <p class="lede">
-        Ponte local entre o Anki Desktop e o Gemini Spark.
-        O Spark está na nuvem: este PC publica o MCP (túnel HTTPS). O Anki continua só em localhost.
+        Ponte OAuth entre o Anki Desktop e o Gemini Spark.
+        O Spark está na nuvem: publique o MCP com HTTPS. O Anki continua em localhost.
       </p>
     </header>
 
@@ -104,38 +96,52 @@
       </section>
       <section class="card">
         <h2>MCP local</h2>
-        <div class="status"><span id="mcp-dot" class="dot ok"></span><span>Servindo</span></div>
+        <div class="status"><span class="dot ok"></span><span>Servindo</span></div>
         <div class="meta" id="mcp-meta"></div>
       </section>
       <section class="card">
-        <h2>URL pública (Spark)</h2>
-        <div class="status"><span id="spark-dot" class="dot"></span><span id="spark-label">Aguardando túnel</span></div>
-        <div class="meta" id="spark-meta">O Spark não alcança localhost. Precisa do túnel.</div>
+        <h2>URL pública</h2>
+        <div class="status"><span id="spark-dot" class="dot"></span><span id="spark-label">Aguardando HTTPS</span></div>
+        <div class="meta" id="spark-meta">O Spark não alcança localhost. Use ankini --tunnel ou ANKINI_PUBLIC_URL.</div>
+      </section>
+      <section class="card">
+        <h2>OAuth (Spark)</h2>
+        <div class="status"><span id="oauth-dot" class="dot"></span><span id="oauth-label">Verificando…</span></div>
+        <div class="meta" id="oauth-meta">DCR + PKCE. Sem Client ID manual.</div>
       </section>
     </div>
 
     <div class="stack">
       <section class="card">
         <h2>Colar no Gemini Spark</h2>
-        <p class="meta" style="margin:0 0 10px">Settings → Connected Apps → Custom apps for Spark. Token em Advanced features, se pedir credenciais.</p>
+        <p class="meta" style="margin:0 0 10px">
+          Settings → Connected Apps → Custom apps for Spark. Só a URL — o Spark faz OAuth sozinho.
+          Quando pedir consentimento, use o PIN.
+        </p>
         <div class="copy-row"><code id="spark-url">—</code><button type="button" data-copy="spark-url">Copiar URL</button></div>
-        <div class="copy-row" style="margin-top:8px"><code id="spark-token">—</code><button type="button" data-copy="spark-token">Copiar token</button></div>
-        <div class="actions">
-          <button type="button" id="btn-tunnel">Publicar para o Spark</button>
-          <button type="button" class="ghost" id="btn-stop">Encerrar túnel</button>
-        </div>
-        <p class="meta" id="tunnel-msg" style="margin:10px 0 0"></p>
+        <div class="copy-row" style="margin-top:8px"><code id="oauth-pin">—</code><button type="button" data-copy="oauth-pin">Copiar PIN</button></div>
       </section>
 
-      <section class="card">
-        <h2>No Windows</h2>
-        <ol>
-          <li>Anki aberto, add-on <strong>AnkiConnect Plus</strong> (código <strong>2036732292</strong>).</li>
-          <li>Se o firewall perguntar, <strong>permita o Anki</strong> na rede privada.</li>
-          <li>Instale o <strong>cloudflared</strong> e clique em Publicar, ou configure um túnel nomeado em <code>ANKINI_PUBLIC_URL</code>.</li>
-          <li>Enquanto o Spark for agir no Anki, este PC precisa estar ligado, com Anki e Ankini rodando.</li>
-        </ol>
-      </section>
+      <div class="split">
+        <section class="card">
+          <h2>Linux</h2>
+          <ol>
+            <li><code>sudo apt install python3-venv python3-pip</code> (Debian/Ubuntu).</li>
+            <li>Anki aberto, add-on <strong>AnkiConnect Plus</strong> (<code>2036732292</code>).</li>
+            <li><strong>cloudflared</strong> no PATH, depois <code>ankini --tunnel</code>.</li>
+            <li>Ou túnel nomeado + <code>ANKINI_PUBLIC_URL</code>.</li>
+          </ol>
+        </section>
+        <section class="card">
+          <h2>Windows</h2>
+          <ol>
+            <li>Anki aberto, add-on <strong>AnkiConnect Plus</strong> (<code>2036732292</code>).</li>
+            <li>Firewall: <strong>permita o Anki</strong> na rede privada.</li>
+            <li><strong>cloudflared</strong> no PATH, depois <code>ankini --tunnel</code>.</li>
+            <li>Ou túnel nomeado + <code>ANKINI_PUBLIC_URL</code>.</li>
+          </ol>
+        </section>
+      </div>
     </div>
   </main>
   <script>
@@ -163,48 +169,40 @@
       $("mcp-meta").textContent = data.mcp.local_url;
 
       const spark = data.spark || {};
+      const oauth = data.oauth || {};
       const publicUrl = spark.url;
       if (publicUrl) {
         setDot("spark-dot", "ok");
-        $("spark-label").textContent = spark.named_url ? "Túnel nomeado" : "Túnel rápido";
+        $("spark-label").textContent = spark.named_url ? "Túnel nomeado" : "HTTPS público";
         $("spark-meta").textContent = spark.tunnel_running ? "cloudflared ativo" : "URL configurada";
         $("spark-url").textContent = publicUrl;
       } else {
-        setDot("spark-dot", spark.cloudflared ? "" : "bad");
-        $("spark-label").textContent = spark.cloudflared ? "Aguardando túnel" : "cloudflared ausente";
-        $("spark-meta").textContent = spark.cloudflared
-          ? "Clique em Publicar para o Spark."
-          : "Instale o cloudflared e deixe-o no PATH.";
+        setDot("spark-dot", "bad");
+        $("spark-label").textContent = "Sem HTTPS";
+        $("spark-meta").textContent = "Reinicie com ankini --tunnel ou defina ANKINI_PUBLIC_URL.";
         $("spark-url").textContent = "ainda sem URL pública";
       }
-      $("spark-token").textContent = data.token || "—";
-      $("btn-tunnel").disabled = Boolean(spark.named_url) || spark.tunnel_running;
-      if (spark.tunnel_error) $("tunnel-msg").textContent = spark.tunnel_error;
+
+      if (oauth.ready) {
+        setDot("oauth-dot", "ok");
+        $("oauth-label").textContent = "DCR ativo";
+        $("oauth-meta").textContent = "issuer " + oauth.issuer;
+      } else {
+        setDot("oauth-dot", "bad");
+        $("oauth-label").textContent = "Issuer local";
+        $("oauth-meta").textContent = "O Spark exige HTTPS. Use ankini --tunnel.";
+      }
+      $("oauth-pin").textContent = oauth.pin || "—";
     }
 
     document.querySelectorAll("[data-copy]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const text = $(btn.dataset.copy).textContent;
         await navigator.clipboard.writeText(text);
+        const original = btn.textContent;
         btn.textContent = "Copiado";
-        setTimeout(() => { btn.textContent = btn.dataset.copy === "spark-token" ? "Copiar token" : "Copiar URL"; }, 1200);
+        setTimeout(() => { btn.textContent = original; }, 1200);
       });
-    });
-
-    $("btn-tunnel").addEventListener("click", async () => {
-      $("tunnel-msg").textContent = "Abrindo túnel…";
-      $("btn-tunnel").disabled = true;
-      const res = await fetch("/api/tunnel/start", { method: "POST" });
-      const data = await res.json();
-      $("tunnel-msg").textContent = data.ok ? "Túnel no ar." : (data.error || "Falha");
-      $("tunnel-msg").className = "meta " + (data.ok ? "okt" : "err");
-      await refresh();
-    });
-
-    $("btn-stop").addEventListener("click", async () => {
-      await fetch("/api/tunnel/stop", { method: "POST" });
-      $("tunnel-msg").textContent = "Túnel encerrado.";
-      await refresh();
     });
 
     refresh();

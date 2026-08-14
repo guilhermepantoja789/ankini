@@ -1,15 +1,16 @@
 from __future__ import annotations
 
+import atexit
 import webbrowser
 from pathlib import Path
 
 from fastmcp import FastMCP
-from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 
 from ankini.anki import AnkiClient
-from ankini.config import Settings, load_settings
+from ankini.config import Settings, app_dir, load_settings
+from ankini.oauth import AnkiniOAuthProvider
 from ankini.tools import _INSTRUCTIONS, register_tools
 from ankini.tunnel import TunnelManager, find_cloudflared
 
@@ -18,107 +19,132 @@ STATIC_DIR = Path(__file__).parent / "static"
 settings: Settings = load_settings()
 anki = AnkiClient(settings.anki_url, api_key=settings.anki_key)
 tunnel = TunnelManager()
-
-_auth = StaticTokenVerifier(
-    tokens={
-        settings.token: {
-            "client_id": "spark",
-            "scopes": ["anki"],
-        }
-    }
-)
-
-mcp = FastMCP(
-    name="ankini",
-    instructions=_INSTRUCTIONS,
-    auth=_auth,
-)
-register_tools(mcp, anki)
+issuer_url: str | None = None
+mcp: FastMCP | None = None
 
 
 def _spark_url() -> str | None:
     if settings.public_url:
         return settings.public_url
     if tunnel.public_base:
-        base = tunnel.public_base.rstrip("/")
-        return f"{base}/mcp"
+        return f"{tunnel.public_base.rstrip('/')}/mcp"
+    if issuer_url and issuer_url.startswith("https://"):
+        return f"{issuer_url.rstrip('/')}/mcp"
     return None
 
 
-@mcp.custom_route("/", methods=["GET"])
-async def setup_page(_: Request) -> FileResponse:
-    return FileResponse(STATIC_DIR / "setup.html")
+def _is_local_setup(request: Request) -> bool:
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    return host in {"127.0.0.1", "localhost", "::1"}
 
 
-@mcp.custom_route("/api/status", methods=["GET"])
-async def api_status(_: Request) -> JSONResponse:
-    ping = await anki.ping()
-    decks = None
-    if ping.get("ok"):
-        try:
-            names = await anki.invoke("deckNames")
-            decks = len(names) if isinstance(names, list) else None
-        except Exception:
-            decks = None
-    return JSONResponse(
-        {
-            "anki": {
-                "ok": bool(ping.get("ok")),
-                "url": settings.anki_url,
-                "banner": ping.get("banner") or "",
-                "is_plus": bool(ping.get("is_anki_connect_plus")),
-                "versions": ping.get("versions"),
-                "permission": ping.get("permission"),
-                "deck_count": decks,
-                "error": ping.get("error"),
-            },
-            "mcp": {
-                "ok": True,
-                "local_url": settings.local_mcp_url,
-                "setup_url": settings.local_base_url,
-                "host": settings.host,
-                "port": settings.port,
-            },
-            "spark": {
-                "url": _spark_url(),
-                "named_url": settings.public_url,
-                "tunnel_running": tunnel.running,
-                "tunnel_error": tunnel.error,
-                "cloudflared": find_cloudflared() is not None,
-            },
-            "token": settings.token,
-        }
+def create_server(public_issuer: str) -> FastMCP:
+    global mcp, issuer_url
+    issuer_url = public_issuer.rstrip("/")
+    auth = AnkiniOAuthProvider(
+        base_url=issuer_url,
+        pin=settings.auth_pin,
+        state_path=app_dir() / "oauth.json",
     )
+    server = FastMCP(
+        name="ankini",
+        instructions=_INSTRUCTIONS,
+        auth=auth,
+    )
+    register_tools(server, anki)
+    _attach_setup_routes(server)
+    mcp = server
+    return server
 
 
-@mcp.custom_route("/api/tunnel/start", methods=["POST"])
-async def api_tunnel_start(_: Request) -> JSONResponse:
-    if settings.public_url:
+def _attach_setup_routes(server: FastMCP) -> None:
+    @server.custom_route("/", methods=["GET"])
+    async def setup_page(request: Request) -> Response:
+        if not _is_local_setup(request):
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return FileResponse(STATIC_DIR / "setup.html")
+
+    @server.custom_route("/api/status", methods=["GET"])
+    async def api_status(request: Request) -> JSONResponse:
+        if not _is_local_setup(request):
+            return JSONResponse({"error": "not found"}, status_code=404)
+        ping = await anki.ping()
+        decks = None
+        if ping.get("ok"):
+            try:
+                names = await anki.invoke("deckNames")
+                decks = len(names) if isinstance(names, list) else None
+            except Exception:
+                decks = None
+        spark_url = _spark_url()
+        oauth_ready = bool(issuer_url and issuer_url.startswith("https://"))
         return JSONResponse(
             {
-                "ok": True,
-                "url": settings.public_url,
-                "message": "Usando ANKINI_PUBLIC_URL (túnel nomeado). Nada a iniciar.",
+                "anki": {
+                    "ok": bool(ping.get("ok")),
+                    "url": settings.anki_url,
+                    "banner": ping.get("banner") or "",
+                    "is_plus": bool(ping.get("is_anki_connect_plus")),
+                    "versions": ping.get("versions"),
+                    "permission": ping.get("permission"),
+                    "deck_count": decks,
+                    "error": ping.get("error"),
+                },
+                "mcp": {
+                    "ok": True,
+                    "local_url": settings.local_mcp_url,
+                    "setup_url": settings.local_base_url,
+                    "host": settings.host,
+                    "port": settings.port,
+                },
+                "spark": {
+                    "url": spark_url,
+                    "named_url": settings.public_url,
+                    "tunnel_running": tunnel.running,
+                    "tunnel_error": tunnel.error,
+                    "cloudflared": find_cloudflared() is not None,
+                },
+                "oauth": {
+                    "ready": oauth_ready,
+                    "issuer": issuer_url,
+                    "dcr": True,
+                    "pin": settings.auth_pin,
+                },
             }
         )
-    try:
-        base = tunnel.start(settings.local_base_url)
-        return JSONResponse({"ok": True, "url": f"{base.rstrip('/')}/mcp"})
-    except Exception as exc:
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
 
 
-@mcp.custom_route("/api/tunnel/stop", methods=["POST"])
-async def api_tunnel_stop(_: Request) -> JSONResponse:
-    tunnel.stop()
-    return JSONResponse({"ok": True})
-
-
-def run(*, host: str | None = None, port: int | None = None, open_browser: bool = True) -> None:
+def run(
+    *,
+    host: str | None = None,
+    port: int | None = None,
+    open_browser: bool = True,
+    start_tunnel: bool = False,
+) -> None:
     if host:
         settings.host = host
     if port:
         settings.port = port
+
+    public_issuer = settings.named_issuer
+    if start_tunnel and not public_issuer:
+        public_issuer = tunnel.start(settings.local_base_url)
+        atexit.register(tunnel.stop)
+    if not public_issuer:
+        public_issuer = settings.local_base_url
+        print(
+            "Aviso: sem URL HTTPS pública. O Spark precisa de `ankini --tunnel` "
+            "ou ANKINI_PUBLIC_URL. Setup local: "
+            f"{settings.local_base_url}",
+            flush=True,
+        )
+
+    server = create_server(public_issuer)
+    print(f"Setup: {settings.local_base_url}", flush=True)
+    print(f"OAuth issuer: {public_issuer}", flush=True)
+    print(f"PIN de consentimento: {settings.auth_pin}", flush=True)
+    if public_issuer.startswith("https://"):
+        print(f"Spark MCP: {public_issuer.rstrip('/')}/mcp", flush=True)
     if open_browser:
         webbrowser.open(settings.local_base_url)
-    mcp.run(transport="http", host=settings.host, port=settings.port)
+    server.run(transport="http", host=settings.host, port=settings.port)
