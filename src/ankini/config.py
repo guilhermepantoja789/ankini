@@ -9,6 +9,9 @@ from pathlib import Path
 
 
 def app_dir() -> Path:
+    override = os.environ.get("ANKINI_DATA_DIR")
+    if override:
+        return Path(override)
     if os.name == "nt":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
         return base / "Ankini"
@@ -36,6 +39,8 @@ def public_base_url(url: str) -> str:
     url = url.strip().rstrip("/")
     if url.endswith("/mcp"):
         url = url[:-4].rstrip("/")
+    if url and "://" not in url:
+        url = f"https://{url}"
     return url
 
 

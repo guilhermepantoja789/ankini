@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ankini"
 version = "0.1.0"
-description = "MCP local que liga o Anki Desktop (AnkiConnect Plus) ao Gemini Spark."
+description = "MCP que liga o Anki (AnkiConnect, Desktop ou container) ao Gemini Spark."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

@@ -1,0 +1,13 @@
+# Override: túnel rápido (URL *.trycloudflare.com muda a cada restart).
+# Uso: docker compose -f docker-compose.yml -f docker-compose.quick.yml up --build
+#
+# 1. Suba a stack e leia a URL:
+#      docker compose -f docker-compose.yml -f docker-compose.quick.yml logs -f cloudflared
+# 2. Grave no .env: ANKINI_PUBLIC_URL=https://xxxxx.trycloudflare.com/mcp
+# 3. Recrie só o MCP: docker compose up -d --force-recreate ankini
+
+services:
+  cloudflared:
+    command: tunnel --no-autoupdate --url http://ankini:8787
+    environment:
+      TUNNEL_TOKEN: ""

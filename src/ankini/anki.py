@@ -54,6 +54,7 @@ ALLOWED_ACTIONS = frozenset(
         "setSpecificValueOfCard",
         "storeMediaFile",
         "suspend",
+        "sync",
         "unsuspend",
         "updateNote",
         "updateNoteFields",
@@ -74,19 +75,21 @@ class AnkiClient:
         self.api_key = api_key
         self.timeout = timeout
 
-    async def invoke(self, action: str, **params: Any) -> Any:
+    async def invoke(self, action: str, timeout: float | None = None, **params: Any) -> Any:
         payload: dict[str, Any] = {"action": action, "version": 6, "params": params}
         if self.api_key:
             payload["key"] = self.api_key
+        wait = timeout if timeout is not None else (120.0 if action == "sync" else self.timeout)
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx.AsyncClient(timeout=wait) as client:
                 response = await client.post(self.url, json=payload)
                 response.raise_for_status()
                 body = response.json()
         except httpx.ConnectError as exc:
             raise AnkiError(
                 f"Anki não está acessível em {self.url}. "
-                "Abra o Anki Desktop com o add-on AnkiConnect Plus e tente de novo."
+                "No Docker, espere o container `anki` ficar healthy; "
+                "fora dele, abra o Anki com AnkiConnect na porta 8765."
             ) from exc
         except httpx.TimeoutException as exc:
             raise AnkiError(f"Timeout ao falar com o Anki em {self.url}.") from exc
@@ -94,10 +97,27 @@ class AnkiClient:
             raise AnkiError(f"Falha HTTP ao falar com o Anki: {exc}") from exc
 
         if not isinstance(body, dict) or "error" not in body or "result" not in body:
-            raise AnkiError("Resposta inesperada do AnkiConnect Plus.")
+            raise AnkiError("Resposta inesperada do AnkiConnect.")
         if body["error"] is not None:
             raise AnkiError(str(body["error"]))
         return body["result"]
+
+    async def notes_by_query(self, query: str, limit: int = 50) -> list[Any]:
+        limit = max(1, min(limit, 200))
+        try:
+            notes = await self.invoke("notesInfo", query=query)
+            if isinstance(notes, list):
+                return notes[:limit]
+        except AnkiError:
+            pass
+        ids = await self.invoke("findNotes", query=query)
+        if not isinstance(ids, list) or not ids:
+            return []
+        notes = await self.invoke("notesInfo", notes=ids[:limit])
+        return notes if isinstance(notes, list) else []
+
+    async def sync(self) -> Any:
+        return await self.invoke("sync", timeout=max(self.timeout, 120.0))
 
     async def ping(self) -> dict[str, Any]:
         try:
@@ -111,19 +131,22 @@ class AnkiClient:
         versions: dict[str, Any] | None = None
         error: str | None = None
         try:
-            permission = await self.invoke("requestPermission")
+            versions = {"api": await self.invoke("version")}
             try:
                 versions = await self.invoke("getVersion")
             except AnkiError:
-                versions = {"api": await self.invoke("version")}
+                pass
+            try:
+                permission = await self.invoke("requestPermission")
+            except AnkiError:
+                permission = None
         except AnkiError as exc:
             error = str(exc)
 
-        ok = error is None and isinstance(permission, dict) and permission.get("permission") == "granted"
         return {
-            "ok": ok,
+            "ok": error is None,
             "banner": banner,
-            "is_anki_connect_plus": "Anki Connect Plus" in banner or versions is not None,
+            "is_anki_connect_plus": "Anki Connect Plus" in banner,
             "permission": permission,
             "versions": versions,
             "error": error,

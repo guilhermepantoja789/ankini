@@ -7,7 +7,7 @@ from ankini.server import run
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Ankini — ponte MCP (OAuth) entre AnkiConnect Plus e o Gemini Spark."
+        description="Ankini — ponte MCP (OAuth) entre AnkiConnect e o Gemini Spark."
     )
     parser.add_argument("--host", default=None, help="Bind host (padrão 127.0.0.1)")
     parser.add_argument("--port", type=int, default=None, help="Porta HTTP (padrão 8787)")

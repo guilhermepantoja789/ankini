@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import atexit
+import ipaddress
+import os
 import webbrowser
 from pathlib import Path
 
@@ -34,8 +36,21 @@ def _spark_url() -> str | None:
 
 
 def _is_local_setup(request: Request) -> bool:
-    host = (request.headers.get("host") or "").split(":")[0].lower()
-    return host in {"127.0.0.1", "localhost", "::1"}
+    host = (request.headers.get("host") or "").split(":")[0].lower().strip("[]")
+    if host in {"127.0.0.1", "localhost", "::1"}:
+        return True
+    extra = {
+        item.strip().lower()
+        for item in os.environ.get("ANKINI_SETUP_HOSTS", "").split(",")
+        if item.strip()
+    }
+    if host in extra:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return bool(ip.is_loopback or ip.is_private or ip.is_link_local)
 
 
 def create_server(public_issuer: str) -> FastMCP:
@@ -53,6 +68,7 @@ def create_server(public_issuer: str) -> FastMCP:
     )
     register_tools(server, anki)
     _attach_setup_routes(server)
+    _attach_health_route(server)
     mcp = server
     return server
 
@@ -112,6 +128,12 @@ def _attach_setup_routes(server: FastMCP) -> None:
                 },
             }
         )
+
+
+def _attach_health_route(server: FastMCP) -> None:
+    @server.custom_route("/health", methods=["GET"])
+    async def health(_request: Request) -> JSONResponse:
+        return JSONResponse({"ok": True, "service": "ankini"})
 
 
 def run(

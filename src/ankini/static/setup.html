@@ -83,8 +83,8 @@
     <header>
       <h1>Ankini</h1>
       <p class="lede">
-        Ponte OAuth entre o Anki Desktop e o Gemini Spark.
-        O Spark está na nuvem: publique o MCP com HTTPS. O Anki continua em localhost.
+        Ponte OAuth entre o Anki (AnkiConnect) e o Gemini Spark.
+        No Docker, Anki e o túnel já sobem juntos. Cole a URL HTTPS no Spark.
       </p>
     </header>
 
@@ -102,7 +102,7 @@
       <section class="card">
         <h2>URL pública</h2>
         <div class="status"><span id="spark-dot" class="dot"></span><span id="spark-label">Aguardando HTTPS</span></div>
-        <div class="meta" id="spark-meta">O Spark não alcança localhost. Use ankini --tunnel ou ANKINI_PUBLIC_URL.</div>
+        <div class="meta" id="spark-meta">O Spark não alcança localhost. No Docker use ANKINI_PUBLIC_URL; senão ankini --tunnel.</div>
       </section>
       <section class="card">
         <h2>OAuth (Spark)</h2>
@@ -126,19 +126,19 @@
         <section class="card">
           <h2>Linux</h2>
           <ol>
-            <li><code>sudo apt install python3-venv python3-pip</code> (Debian/Ubuntu).</li>
-            <li>Anki aberto, add-on <strong>AnkiConnect Plus</strong> (<code>2036732292</code>).</li>
-            <li><strong>cloudflared</strong> no PATH, depois <code>ankini --tunnel</code>.</li>
-            <li>Ou túnel nomeado + <code>ANKINI_PUBLIC_URL</code>.</li>
+            <li><code>docker compose up --build -d</code> (Anki headless + MCP + cloudflared).</li>
+            <li>Named tunnel: origem <code>http://ankini:8787</code> e <code>ANKINI_PUBLIC_URL</code>.</li>
+            <li>Setup local: <code>http://127.0.0.1:8787</code>. Cole a URL <code>/mcp</code> no Spark.</li>
+            <li>Sem Docker: Anki aberto com AnkiConnect e <code>ankini --tunnel</code>.</li>
           </ol>
         </section>
         <section class="card">
           <h2>Windows</h2>
           <ol>
-            <li>Anki aberto, add-on <strong>AnkiConnect Plus</strong> (<code>2036732292</code>).</li>
-            <li>Firewall: <strong>permita o Anki</strong> na rede privada.</li>
-            <li><strong>cloudflared</strong> no PATH, depois <code>ankini --tunnel</code>.</li>
-            <li>Ou túnel nomeado + <code>ANKINI_PUBLIC_URL</code>.</li>
+            <li><code>docker compose up --build -d</code> no mesmo <code>.env</code>.</li>
+            <li>Setup: <code>http://127.0.0.1:8787</code>. PIN no card OAuth.</li>
+            <li>Sem Docker: Anki aberto com AnkiConnect e <code>ankini --tunnel</code>.</li>
+            <li>Firewall: se rodar o Anki no Windows, permita-o na rede privada.</li>
           </ol>
         </section>
       </div>
@@ -164,7 +164,7 @@
       $("anki-meta").textContent = anki.ok
         ? [ver ? "Anki " + ver : null, anki.deck_count != null ? anki.deck_count + " baralhos" : null]
             .filter(Boolean).join(" · ")
-        : (anki.error || "Abra o Anki Desktop com o AnkiConnect Plus.");
+        : (anki.error || "AnkiConnect inacessível (container anki ou Anki Desktop).");
 
       $("mcp-meta").textContent = data.mcp.local_url;
 
@@ -179,7 +179,7 @@
       } else {
         setDot("spark-dot", "bad");
         $("spark-label").textContent = "Sem HTTPS";
-        $("spark-meta").textContent = "Reinicie com ankini --tunnel ou defina ANKINI_PUBLIC_URL.";
+        $("spark-meta").textContent = "Defina ANKINI_PUBLIC_URL no Compose ou use ankini --tunnel.";
         $("spark-url").textContent = "ainda sem URL pública";
       }
 
@@ -190,7 +190,7 @@
       } else {
         setDot("oauth-dot", "bad");
         $("oauth-label").textContent = "Issuer local";
-        $("oauth-meta").textContent = "O Spark exige HTTPS. Use ankini --tunnel.";
+        $("oauth-meta").textContent = "O Spark exige HTTPS. Defina ANKINI_PUBLIC_URL.";
       }
       $("oauth-pin").textContent = oauth.pin || "—";
     }

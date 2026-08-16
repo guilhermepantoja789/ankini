@@ -1,100 +1,95 @@
 # Ankini
 
-MCP local que liga o **Anki Desktop** (add-on [AnkiConnect Plus](https://ankiweb.net/shared/info/2036732292)) ao **Gemini Spark** com **OAuth 2.1 + Dynamic Client Registration**.
+MCP com **OAuth 2.1 + Dynamic Client Registration** que liga o **Anki** (AnkiConnect) ao **Gemini Spark**.
 
-O Spark já lê documentos. O Ankini só expõe o Anki: baralhos, notas, cards, tags e ações.
-
-O Spark roda na nuvem e **não vê** `localhost`. Por isso este PC precisa:
-
-1. Falar com o Anki em `127.0.0.1:8765`
-2. Servir o MCP em `http://127.0.0.1:8787/mcp`
-3. Publicar esse MCP numa **URL HTTPS** (túnel) — o issuer OAuth usa essa URL
-4. Deixar o Spark colar só `https://…/mcp` (ele registra o client e pede consentimento)
+A forma suportada de rodar é **Docker Compose**: Anki headless, Ankini e Cloudflare Tunnel. Os cards entram na coleção local do container e sobem para a **conta AnkiWeb** configurada.
 
 ```
-Gemini Spark  --HTTPS OAuth-->  túnel  -->  Ankini (:8787)  -->  AnkiConnect Plus (:8765)
+Gemini Spark  --HTTPS OAuth-->  cloudflared  -->  Ankini (:8787)  -->  AnkiConnect (:8765)  -->  AnkiWeb
 ```
 
-O Anki continua só em localhost. O forwarding é do MCP, não do Anki.
+O Spark só vê a URL HTTPS do MCP. AnkiConnect fica na rede interna do Compose.
 
-## Linux
+## Docker (recomendado)
 
-1. Python 3.11+ e venv, no Debian/Ubuntu:
+Precisa de Docker Compose e uma conta [AnkiWeb](https://ankiweb.net). Para o Spark, um [named tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/create-remote-tunnel/) da Cloudflare (URL HTTPS estável — o issuer OAuth depende dela).
 
-```bash
-sudo apt install python3 python3-venv python3-pip
-```
-
-2. Anki Desktop + add-on **AnkiConnect Plus** (`Ferramentas → Add-ons → Obter add-ons` → `2036732292`). Reinicie o Anki e deixe-o aberto.
-3. Instale o [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/installation/) e deixe `cloudflared` no PATH.
-4. Clone e rode:
+1. Clone e copie o env:
 
 ```bash
 git clone git@github.com:guilhermepantoja789/ankini.git
 cd ankini
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .
-ankini --tunnel
+cp .env.example .env
 ```
 
-O navegador abre `http://127.0.0.1:8787` (Anki, MCP, URL pública, OAuth). O PIN de consentimento também aparece no terminal.
+2. Preencha no `.env`:
 
-5. No Gemini: **Settings → Connected Apps → Custom apps for Spark**. Cole só a URL `https://…/mcp`. Não use Advanced credentials — o Spark faz DCR sozinho.
-6. Quando o browser pedir autorização, informe o **PIN** e clique em Permitir.
+| Variável | Função |
+|---|---|
+| `ANKIWEB_USERNAME` | E-mail da conta AnkiWeb |
+| `ANKIWEB_PASSWORD` | Senha (só no primeiro login; o token fica no volume) |
+| `ANKINI_PUBLIC_URL` | URL pública com `/mcp`, ex. `https://anki.seudominio.com/mcp` (hostname sem `https://` também vale) |
+| `CLOUDFLARE_TUNNEL_TOKEN` | Token do túnel (Zero Trust → Networks → Tunnels) |
+| `ANKINI_AUTH_PIN` | PIN da tela de consentimento (opcional; senão o Ankini gera) |
 
-O bind é `127.0.0.1`: não precisa abrir a porta 8787 no firewall. Enquanto o Spark mexer nos cards, deixe **Anki + Ankini + túnel** rodando.
+No hostname público do túnel, o **serviço de origem** deve ser `http://ankini:8787` (nome do serviço no Compose, não `localhost`).
 
-## Windows
-
-1. Instale [Python 3.11+](https://www.python.org/downloads/) (marque **Add python.exe to PATH**).
-2. Anki Desktop + add-on **AnkiConnect Plus** (`2036732292`). Reinicie o Anki.
-3. Se o firewall perguntar, **permita o Anki** na rede privada.
-4. Instale o [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/installation/) no PATH.
-5. No PowerShell:
-
-```powershell
-git clone git@github.com:guilhermepantoja789/ankini.git
-cd ankini
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e .
-ankini --tunnel
-```
-
-6. Mesmo passo do Spark: cole só `https://…/mcp` e autorize com o PIN.
-
-## Túnel estável
-
-`ankini --tunnel` usa um túnel rápido: a URL muda a cada restart e o Spark precisa reconectar.
-
-Para URL fixa, crie um [named tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/create-remote-tunnel/) apontando para `http://127.0.0.1:8787` e defina:
+3. Suba a stack (o primeiro build baixa o Anki Linux, ~180 MB):
 
 ```bash
-export ANKINI_PUBLIC_URL=https://anki.seudominio.com/mcp
-ankini
+docker compose up --build -d
+docker compose logs -f
+```
+
+Na primeira subida o Anki baixa a coleção da AnkiWeb (full download). Isso pode levar alguns minutos. PIN e status: `http://127.0.0.1:8787`.
+
+4. No Gemini: **Settings → Connected Apps → Custom apps for Spark**. Cole só `https://…/mcp`. O Spark registra o client sozinho. No consentimento, use o PIN.
+
+Enquanto o Spark mexer nos cards, deixe os três containers no ar. O Anki sincroniza com a AnkiWeb na subida, a cada 5 minutos, e depois de criar/editar/apagar notas.
+
+### Túnel rápido (URL instável)
+
+Sem named tunnel, a URL muda a cada restart e o Spark precisa reconectar:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.quick.yml up --build -d
+docker compose logs -f cloudflared   # copie https://xxxx.trycloudflare.com
+```
+
+Grave `ANKINI_PUBLIC_URL=https://xxxx.trycloudflare.com/mcp` no `.env` e recrie o MCP:
+
+```bash
+docker compose up -d --force-recreate ankini
 ```
 
 ## Configuração
 
-Na primeira execução o Ankini grava PIN e opções em:
-
-- Linux: `~/.config/ankini/config.json`
-- Windows: `%APPDATA%\Ankini\config.json`
-- macOS: `~/Library/Application Support/Ankini/config.json`
-
-Tokens OAuth ficam em `oauth.json` na mesma pasta.
-
 | Variável | Função |
 |---|---|
+| `ANKIWEB_USERNAME` / `ANKIWEB_PASSWORD` | Conta para a qual os cards sincronizam |
+| `ANKI_CONNECT_KEY` | `apiKey` entre Ankini e AnkiConnect (padrão `ankini`) |
+| `ANKI_SYNC_INTERVAL` | Segundos entre syncs (padrão `300`; `0` desliga o timer) |
+| `ANKI_FULL_SYNC_DIRECTION` | Conflito de full-sync: `download` (padrão, AnkiWeb manda) ou `upload` |
 | `ANKINI_AUTH_PIN` | PIN da tela de consentimento |
-| `ANKINI_ANKI_URL` | Padrão `http://127.0.0.1:8765` |
-| `ANKINI_ANKI_KEY` | `apiKey` do AnkiConnect Plus, se você ativou |
-| `ANKINI_PUBLIC_URL` | URL HTTPS do túnel nomeado (com ou sem `/mcp`) |
-| `ANKINI_PORT` | Porta local (padrão `8787`) |
+| `ANKINI_PUBLIC_URL` | URL HTTPS do túnel (com ou sem `/mcp`) |
+| `ANKINI_ANKI_URL` | Padrão no Compose: `http://anki:8765` |
+| `ANKINI_DATA_DIR` | Persistência OAuth/PIN no container (`/data`) |
 
-`ankini --no-browser` sobe só o servidor. Sem `--tunnel` e sem `ANKINI_PUBLIC_URL`, o setup local funciona mas o Spark não conecta.
+Volumes: `anki-data` (coleção Anki) e `ankini-data` (OAuth). A porta `8765` **não** é publicada. `127.0.0.1:8787` é só o setup local.
 
 ## Skill do Spark
 
 Cole [`skills/ankini.md`](skills/ankini.md) como Skill no Spark para o agente buscar notas existentes antes de criar cards e preferir o modelo Basic.
+
+## Sem Docker (Anki no desktop)
+
+Python 3.11+, Anki Desktop com [AnkiConnect](https://ankiweb.net/shared/info/2055492159) (ou AnkiConnect Plus) e `cloudflared` no PATH.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate   # Windows: .\.venv\Scripts\Activate.ps1
+pip install -e .
+ankini --tunnel
+```
+
+Bind `127.0.0.1:8787`. O Anki precisa estar aberto. Túnel nomeado: `ANKINI_PUBLIC_URL=https://anki.seudominio.com/mcp ankini`.

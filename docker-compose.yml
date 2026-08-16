@@ -1,0 +1,70 @@
+services:
+  anki:
+    build:
+      context: ./docker/anki
+    container_name: ankini-anki
+    restart: unless-stopped
+    init: true
+    shm_size: 1gb
+    environment:
+      ANKIWEB_USERNAME: ${ANKIWEB_USERNAME:-}
+      ANKIWEB_PASSWORD: ${ANKIWEB_PASSWORD:-}
+      ANKI_CONNECT_KEY: ${ANKI_CONNECT_KEY:-ankini}
+      ANKI_SYNC_INTERVAL: ${ANKI_SYNC_INTERVAL:-300}
+      ANKI_FULL_SYNC_DIRECTION: ${ANKI_FULL_SYNC_DIRECTION:-download}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - anki-data:/data
+    expose:
+      - "8765"
+
+  ankini:
+    build:
+      context: .
+    container_name: ankini-mcp
+    restart: unless-stopped
+    init: true
+    depends_on:
+      anki:
+        condition: service_healthy
+    environment:
+      ANKINI_HOST: "0.0.0.0"
+      ANKINI_PORT: "8787"
+      ANKINI_DATA_DIR: /data
+      ANKINI_ANKI_URL: http://anki:8765
+      ANKINI_ANKI_KEY: ${ANKI_CONNECT_KEY:-ankini}
+      ANKINI_AUTH_PIN: ${ANKINI_AUTH_PIN:-}
+      ANKINI_PUBLIC_URL: ${ANKINI_PUBLIC_URL:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ankini-data:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+      - "10.77.77.244:8787:8787"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=4)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: ankini-tunnel
+    restart: unless-stopped
+    depends_on:
+      ankini:
+        condition: service_healthy
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+
+volumes:
+  anki-data:
+  ankini-data:

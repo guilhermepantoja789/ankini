@@ -5,7 +5,7 @@ from typing import Any
 from ankini.anki import ALLOWED_ACTIONS, AnkiClient, AnkiError
 
 _INSTRUCTIONS = """
-You are connected to Ankini, a bridge to the user's local Anki Desktop via AnkiConnect Plus.
+You are connected to Ankini, a bridge to Anki via AnkiConnect (headless container or Anki Desktop).
 
 Rules:
 - Notes hold content (Front/Back). Cards are the reviewable items generated from notes.
@@ -14,7 +14,7 @@ Rules:
 - Create atomic cards: one idea per note, self-contained questions, short answers, same language as the source material.
 - Use tags such as ankini plus a topic or chapter tag.
 - Destructive actions (delete_notes, anki_invoke with delete*) require the user to confirm.
-- If Anki is closed, tell the user to open Anki Desktop with AnkiConnect Plus and retry.
+- If Anki is unreachable, say the Anki/AnkiConnect container (or Anki Desktop) is down and retry.
 - Do not invent note IDs. Search first.
 """.strip()
 
@@ -40,9 +40,15 @@ def _simplify_note(note: dict[str, Any]) -> dict[str, Any]:
 
 
 def register_tools(mcp, anki: AnkiClient) -> None:
+    async def _sync_best_effort() -> None:
+        try:
+            await anki.sync()
+        except AnkiError:
+            pass
+
     @mcp.tool
     async def anki_status() -> dict[str, Any]:
-        """Check whether Anki Desktop / AnkiConnect Plus is reachable and return versions."""
+        """Check whether AnkiConnect is reachable and return versions."""
         ping = await anki.ping()
         if not ping["ok"]:
             return ping
@@ -106,17 +112,14 @@ def register_tools(mcp, anki: AnkiClient) -> None:
     async def anki_search_notes(query: str, limit: int = 50) -> dict[str, Any]:
         """Search notes with Anki query syntax (e.g. 'deck:Medicina tag:cap4', 'front:mitose'). Returns simplified notes."""
         try:
-            notes = await anki.invoke("notesInfo", query=query)
+            notes = await anki.notes_by_query(query, limit=limit)
         except AnkiError as exc:
             return _fail(exc)
-        if not isinstance(notes, list):
-            return _ok(notes)
-        clipped = notes[: max(1, min(limit, 200))]
         return _ok(
             {
                 "count": len(notes),
-                "returned": len(clipped),
-                "notes": [_simplify_note(n) for n in clipped if isinstance(n, dict)],
+                "returned": len(notes),
+                "notes": [_simplify_note(n) for n in notes if isinstance(n, dict)],
             }
         )
 
@@ -167,6 +170,7 @@ def register_tools(mcp, anki: AnkiClient) -> None:
             ids = await anki.invoke("addNotes", notes=payload)
         except AnkiError as exc:
             return _fail(exc)
+        await _sync_best_effort()
         created = [i for i in ids or [] if i]
         skipped = sum(1 for i in ids or [] if not i)
         return _ok({"note_ids": created, "created": len(created), "skipped_duplicates": skipped})
@@ -193,6 +197,7 @@ def register_tools(mcp, anki: AnkiClient) -> None:
             return {"ok": False, "error": "Informe front, back e/ou tags."}
         try:
             await anki.invoke("updateNote", note=note)
+            await _sync_best_effort()
             return _ok({"noteId": note_id})
         except AnkiError as exc:
             return _fail(exc)
@@ -204,6 +209,7 @@ def register_tools(mcp, anki: AnkiClient) -> None:
             return {"ok": False, "error": "Nenhum note_id."}
         try:
             await anki.invoke("deleteNotes", notes=note_ids)
+            await _sync_best_effort()
             return _ok({"deleted": note_ids})
         except AnkiError as exc:
             return _fail(exc)
@@ -222,6 +228,7 @@ def register_tools(mcp, anki: AnkiClient) -> None:
                 await anki.invoke("addTags", notes=note_ids, tags=" ".join(add))
             if remove:
                 await anki.invoke("removeTags", notes=note_ids, tags=" ".join(remove))
+            await _sync_best_effort()
             return _ok({"note_ids": note_ids, "added": add or [], "removed": remove or []})
         except AnkiError as exc:
             return _fail(exc)
@@ -235,8 +242,16 @@ def register_tools(mcp, anki: AnkiClient) -> None:
             return _fail(exc)
 
     @mcp.tool
+    async def anki_sync() -> dict[str, Any]:
+        """Sync the collection with AnkiWeb now."""
+        try:
+            return _ok(await anki.sync())
+        except AnkiError as exc:
+            return _fail(exc)
+
+    @mcp.tool
     async def anki_invoke(action: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Call a specific AnkiConnect Plus action. Restricted allowlist (no sync/GUI). Use curated tools first."""
+        """Call a specific AnkiConnect action. Restricted allowlist (no GUI). Use curated tools first."""
         if action not in ALLOWED_ACTIONS:
             return {
                 "ok": False,
