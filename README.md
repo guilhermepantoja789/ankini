@@ -1,14 +1,14 @@
 # Ankini
 
-MCP com **OAuth 2.1 + Dynamic Client Registration** que liga o **Anki** (AnkiConnect) ao **Gemini Spark**.
+MCP com **OAuth 2.1 + Dynamic Client Registration** que liga o **Anki** (AnkiConnect) ao **Gemini Spark** e ao **Claude** (Code, Desktop, claude.ai).
 
 A forma suportada de rodar é **Docker Compose**: Anki headless, Ankini e Cloudflare Tunnel. Os cards entram na coleção local do container e sobem para a **conta AnkiWeb** configurada.
 
 ```
-Gemini Spark  --HTTPS OAuth-->  cloudflared  -->  Ankini (:8787)  -->  AnkiConnect (:8765)  -->  AnkiWeb
+Spark / Claude  --HTTPS OAuth-->  cloudflared  -->  Ankini (:8787)  -->  AnkiConnect (:8765)  -->  AnkiWeb
 ```
 
-O Spark só vê a URL HTTPS do MCP. AnkiConnect fica na rede interna do Compose.
+O cliente só vê a URL HTTPS do MCP. AnkiConnect fica na rede interna do Compose.
 
 ## Docker (recomendado)
 
@@ -43,9 +43,13 @@ docker compose logs -f
 
 Na primeira subida o Anki baixa a coleção da AnkiWeb (full download). Isso pode levar alguns minutos. PIN e status: `http://127.0.0.1:8787`.
 
-4. No Gemini: **Settings → Connected Apps → Custom apps for Spark**. Cole só `https://…/mcp`. O Spark registra o client sozinho. No consentimento, use o PIN.
+4. Cole só `https://…/mcp` no cliente. No consentimento, use o PIN.
 
-Enquanto o Spark mexer nos cards, deixe os três containers no ar. O Anki sincroniza com a AnkiWeb na subida, a cada 5 minutos, e depois de criar/editar/apagar notas.
+- **Gemini Spark:** Settings → Connected Apps → Custom apps for Spark.
+- **Claude Code:** `claude mcp add --transport http ankini https://…/mcp` e autentique com `/mcp`.
+- **Claude.ai / Desktop:** Settings → Connectors → add custom connector com a mesma URL.
+
+Enquanto o agente mexer nos cards, deixe os três containers no ar. O Anki sincroniza com a AnkiWeb na subida, a cada 5 minutos, e depois de criar/editar/apagar notas.
 
 ### Túnel rápido (URL instável)
 

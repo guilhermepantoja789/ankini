@@ -83,8 +83,8 @@
     <header>
       <h1>Ankini</h1>
       <p class="lede">
-        Ponte OAuth entre o Anki (AnkiConnect) e o Gemini Spark.
-        No Docker, Anki e o túnel já sobem juntos. Cole a URL HTTPS no Spark.
+        Ponte OAuth entre o Anki (AnkiConnect) e o Gemini Spark ou o Claude.
+        No Docker, Anki e o túnel já sobem juntos. Cole a URL HTTPS no cliente.
       </p>
     </header>
 
@@ -105,7 +105,7 @@
         <div class="meta" id="spark-meta">O Spark não alcança localhost. No Docker use ANKINI_PUBLIC_URL; senão ankini --tunnel.</div>
       </section>
       <section class="card">
-        <h2>OAuth (Spark)</h2>
+        <h2>OAuth</h2>
         <div class="status"><span id="oauth-dot" class="dot"></span><span id="oauth-label">Verificando…</span></div>
         <div class="meta" id="oauth-meta">DCR + PKCE. Sem Client ID manual.</div>
       </section>
@@ -113,10 +113,11 @@
 
     <div class="stack">
       <section class="card">
-        <h2>Colar no Gemini Spark</h2>
+        <h2>Colar no Spark ou no Claude</h2>
         <p class="meta" style="margin:0 0 10px">
-          Settings → Connected Apps → Custom apps for Spark. Só a URL — o Spark faz OAuth sozinho.
-          Quando pedir consentimento, use o PIN.
+          Spark: Settings → Connected Apps. Claude Code:
+          <code>claude mcp add --transport http ankini</code> + a URL.
+          Claude.ai/Desktop: Connectors → custom. No consentimento, use o PIN.
         </p>
         <div class="copy-row"><code id="spark-url">—</code><button type="button" data-copy="spark-url">Copiar URL</button></div>
         <div class="copy-row" style="margin-top:8px"><code id="oauth-pin">—</code><button type="button" data-copy="oauth-pin">Copiar PIN</button></div>
@@ -128,7 +129,7 @@
           <ol>
             <li><code>docker compose up --build -d</code> (Anki headless + MCP + cloudflared).</li>
             <li>Named tunnel: origem <code>http://ankini:8787</code> e <code>ANKINI_PUBLIC_URL</code>.</li>
-            <li>Setup local: <code>http://127.0.0.1:8787</code>. Cole a URL <code>/mcp</code> no Spark.</li>
+            <li>Setup local: <code>http://127.0.0.1:8787</code>. Cole a URL <code>/mcp</code> no Spark ou no Claude.</li>
             <li>Sem Docker: Anki aberto com AnkiConnect e <code>ankini --tunnel</code>.</li>
           </ol>
         </section>

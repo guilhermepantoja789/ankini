@@ -30,14 +30,18 @@ from starlette.routing import Route
 
 OWNER_SUB = "ankini-owner"
 SCOPES = ("openid", "profile", "email", "anki", "offline_access")
-SPARK_REDIRECT_DOMAINS = (
+ALLOWED_REDIRECT_DOMAINS = (
     "gemini.google.com",
     "vertexaisearch.cloud.google.com",
     "googleusercontent.com",
     "google.com",
+    "claude.ai",
+    "claude.com",
+    "anthropic.com",
     "localhost",
     "127.0.0.1",
 )
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 def _host_allowed(host: str, allowed: tuple[str, ...]) -> bool:
@@ -58,7 +62,7 @@ def _issuer_base(base_url: Any) -> str:
 
 
 class AnkiniOAuthProvider(InMemoryOAuthProvider):
-    """OAuth 2.1 + DCR for Gemini Spark / Google Account Linking."""
+    """OAuth 2.1 + DCR for Gemini Spark, Claude Code, and Claude.ai."""
 
     def __init__(
         self,
@@ -66,7 +70,7 @@ class AnkiniOAuthProvider(InMemoryOAuthProvider):
         base_url: str,
         pin: str,
         state_path: Path,
-        allowed_redirect_domains: tuple[str, ...] = SPARK_REDIRECT_DOMAINS,
+        allowed_redirect_domains: tuple[str, ...] = ALLOWED_REDIRECT_DOMAINS,
     ) -> None:
         super().__init__(
             base_url=base_url,
@@ -124,7 +128,12 @@ class AnkiniOAuthProvider(InMemoryOAuthProvider):
         return secrets.compare_digest(got, expected)
 
     def redirect_allowed(self, redirect_uri: str) -> bool:
-        host = urlparse(redirect_uri).hostname or ""
+        parsed = urlparse(redirect_uri)
+        host = (parsed.hostname or "").lower()
+        if host in LOOPBACK_HOSTS:
+            # Claude Code uses RFC 8252 loopback with an ephemeral port
+            # (http://localhost:PORT/callback). Only the host is constrained.
+            return parsed.scheme in {"http", "https"}
         return _host_allowed(host, self.allowed_redirect_domains)
 
     def _userinfo_claims(self) -> dict[str, Any]:
@@ -148,9 +157,10 @@ class AnkiniOAuthProvider(InMemoryOAuthProvider):
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
         redirect = str(params.redirect_uri) if params.redirect_uri else ""
         if not self.redirect_allowed(redirect):
+            _log(f"authorize denied redirect={redirect}")
             raise AuthorizeError(
                 error="access_denied",
-                error_description="Redirect URI não é do Gemini Spark.",
+                error_description="Redirect URI não é de um cliente permitido (Spark ou Claude).",
             )
         return await super().authorize(client, params)
 
@@ -454,12 +464,13 @@ class AnkiniOAuthProvider(InMemoryOAuthProvider):
                 f'<input type="hidden" name="{html.escape(key)}" value="{html.escape(value)}" />'
             )
         err = f'<p class="err">{html.escape(error)}</p>' if error else ""
+        redirect_host = html.escape(urlparse(fields.get("redirect_uri") or "").hostname or "desconhecido")
         return f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Ankini — autorizar Spark</title>
+  <title>Ankini — autorizar</title>
   <style>
     body {{ font: 15px/1.45 system-ui, sans-serif; background:#111318; color:#e8eaef;
            display:grid; place-items:center; min-height:100vh; margin:0; }}
@@ -468,6 +479,7 @@ class AnkiniOAuthProvider(InMemoryOAuthProvider):
     h1 {{ margin:0 0 8px; font-size:20px; }}
     p {{ color:#9aa3b5; }}
     .err {{ color:#ff6b7a; }}
+    code {{ color:#e8eaef; }}
     input[type=password] {{ width:100%; padding:10px 12px; border-radius:8px; border:1px solid #2a2e3a;
       background:#12141b; color:#e8eaef; font: inherit; }}
     button {{ margin-top:14px; width:100%; padding:10px; border:0; border-radius:8px;
@@ -476,8 +488,8 @@ class AnkiniOAuthProvider(InMemoryOAuthProvider):
 </head>
 <body>
   <form method="post" action="/authorize">
-    <h1>Permitir o Gemini Spark?</h1>
-    <p>Isso vincula sua conta Google ao Anki deste PC.</p>
+    <h1>Permitir este cliente?</h1>
+    <p>Isso liga o Anki deste PC ao app que pediu acesso. Redirect: <code>{redirect_host}</code></p>
     {err}
     {"".join(hidden)}
     <label>PIN do Ankini<br /><input type="password" name="pin" autocomplete="one-time-code" required autofocus /></label>
